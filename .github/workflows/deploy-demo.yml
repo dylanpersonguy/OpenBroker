@@ -2,10 +2,12 @@ name: Deploy demo
 
 # Publishes the terminal to GitHub Pages so the README can link a live demo.
 # Requires Pages to be enabled once, in Settings → Pages → Source: GitHub Actions.
+#
+# Manual only while Pages is not enabled, so that pushes to main do not fail.
+# After enabling Pages, add `push: { branches: [main] }` back under `on:` to
+# deploy on every push.
 
 on:
-  push:
-    branches: [main]
   workflow_dispatch:
 
 permissions:

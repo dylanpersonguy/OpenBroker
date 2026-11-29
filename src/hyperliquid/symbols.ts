@@ -71,7 +71,10 @@ export function priceTickSize(price: number | undefined, szDecimals: number): nu
     price !== undefined && price > 0
       ? allowedPriceDecimals(price, szDecimals)
       : Math.max(0, HL_MAX_PERP_DECIMALS - szDecimals);
-  return 10 ** -decimals;
+  // Parsed from text so the result is the closest double to the decimal value.
+  // `10 ** -4` is 0.00009999999999999999 on some JS engines (Node 20 among
+  // them), which then reads as 20 decimal places wherever digits are derived.
+  return Number(`1e-${decimals}`);
 }
 
 /** Round `price` to the nearest multiple of `tick` (float-noise free). */
