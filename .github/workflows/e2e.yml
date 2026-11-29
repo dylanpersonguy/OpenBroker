@@ -14,7 +14,9 @@ permissions:
 jobs:
   e2e:
     name: Typecheck, test, build, browser e2e
-    runs-on: ubuntu-latest
+    # Pinned: Playwright 1.60 cannot install browser dependencies on ubuntu-26.04,
+    # which ubuntu-latest now resolves to. Unpin when Playwright is upgraded.
+    runs-on: ubuntu-24.04
     timeout-minutes: 25
 
     steps:
