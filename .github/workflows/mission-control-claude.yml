@@ -1,7 +1,9 @@
+# mission-control-workflow: v2
 # Added for Mission Control's Virtual Office. When the owner approves code work, Mission Control opens an issue
 # that mentions @claude; this workflow lets Claude Code do the work on a branch. It runs on the owner's Claude
-# subscription (CLAUDE_CODE_OAUTH_TOKEN from `claude setup-token`), not on an API key. Claude never merges:
-# Mission Control opens a pull request and the owner reviews and merges it.
+# subscription (CLAUDE_CODE_OAUTH_TOKEN from `claude setup-token`), not on an API key. Claude never merges.
+# For visual work Claude saves before and after screenshots in .mc-screenshots/ (never committed); they are
+# uploaded as a short-lived artifact that Mission Control shows the owner.
 name: Mission Control - Claude Code
 on:
   issues:
@@ -30,11 +32,39 @@ jobs:
       - uses: actions/checkout@v4
         with:
           fetch-depth: 1
+      - name: Keep screenshots out of commits
+        run: mkdir -p .mc-screenshots && echo ".mc-screenshots/" >> .git/info/exclude
+      - name: Screenshot helper
+        run: |
+          npm install -g playwright-core@1.49.1 > /dev/null 2>&1 || true
+          cat > /tmp/mc-shot.cjs <<'EOF'
+          // node /tmp/mc-shot.cjs <url> <out.png> [width] [height]   (uses the runner's Google Chrome)
+          const { execSync } = require('child_process');
+          const { chromium } = require(execSync('npm root -g').toString().trim() + '/playwright-core');
+          (async () => {
+            const [url, out, w = '1440', h = '900'] = process.argv.slice(2);
+            const browser = await chromium.launch({ executablePath: '/usr/bin/google-chrome', args: ['--no-sandbox'] });
+            const page = await browser.newPage({ viewport: { width: Number(w), height: Number(h) } });
+            await page.goto(url, { waitUntil: 'networkidle', timeout: 60000 }).catch(() => page.goto(url, { waitUntil: 'load', timeout: 60000 }));
+            await page.waitForTimeout(1500);
+            const height = Math.min(await page.evaluate(() => document.documentElement.scrollHeight), 5000);
+            await page.screenshot({ path: out, clip: { x: 0, y: 0, width: Number(w), height: Math.max(height, Number(h)) }, fullPage: true });
+            await browser.close();
+          })().catch((e) => { console.error(e.message); process.exit(1); });
+          EOF
       - uses: anthropics/claude-code-action@v1
         with:
           claude_code_oauth_token: ${{ secrets.CLAUDE_CODE_OAUTH_TOKEN }}
           additional_permissions: |
             actions: read
           claude_args: |
-            --max-turns 80
-            --allowedTools "Bash(npm ci),Bash(npm install),Bash(npm test:*),Bash(npm run test:*),Bash(npm run lint:*),Bash(npm run build:*),Bash(npm run typecheck:*),Bash(npx tsc:*),Bash(npx vitest:*)"
+            --max-turns 100
+            --allowedTools "Bash(npm ci),Bash(npm install),Bash(npm test:*),Bash(npm run test:*),Bash(npm run lint:*),Bash(npm run build:*),Bash(npm run typecheck:*),Bash(npx tsc:*),Bash(npx vitest:*),Bash(node /tmp/mc-shot.cjs:*),Bash(npm run dev:*),Bash(npm run start:*),Bash(npm run preview:*),Bash(npx vite:*),Bash(npx next:*),Bash(npx serve:*),Bash(curl -s http://localhost:*),Bash(sleep:*),Bash(git stash:*),Bash(git worktree:*),Bash(ls:*)"
+      - name: Upload screenshots
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: mc-screenshots-issue-${{ github.event.issue.number || github.event.pull_request.number }}-${{ github.run_id }}
+          path: .mc-screenshots/
+          if-no-files-found: ignore
+          retention-days: 14
